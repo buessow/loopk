@@ -1,5 +1,10 @@
+import json
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from glupred.actions import carb_kernel, exponential_insulin_iob, insulin_kernel
 from glupred.features import committed
@@ -82,6 +87,34 @@ def test_a_switch_cancelled_within_its_first_minute_reverts_at_once():
     rates = profile_rates(minutes, np.zeros(300, dtype=np.int64), profile_events(switches, stores))
     assert (rates[:200] == 1.0).all()
     assert (rates[200:230] == 0.5).all() and (rates[230:] == 1.0).all()
+
+
+CASES = json.loads((Path(__file__).resolve().parents[2] / 'test/fixtures/profiletimeline.json').read_text())
+
+
+@pytest.mark.parametrize('case', CASES['cases'], ids=lambda c: c['name'])
+def test_the_profile_timeline_agrees_with_the_server_and_the_chart(case):
+    """The cases test/profiletimeline.test.js runs, which checks the query of load.py too."""
+    basal = {name: [[b['timeAsSeconds'], b['value']] for b in schedule] for name, schedule in CASES['stores'].items()}
+    stores = pd.DataFrame({'date': pd.to_datetime(['2026-01-01T00:00Z'] * len(basal), utc=True), 'default_profile': 'P',
+                           'name': list(basal), 'schedule': list(basal.values())})
+    rows = case['switches']
+    switches = pd.DataFrame({
+        'date': pd.to_datetime([r['date'] for r in rows], utc=True),
+        'profile': [r['profile'] for r in rows],
+        'percentage': [float(r['percentage']) for r in rows],
+        'timeshift': [r['timeshift'] for r in rows],
+        'duration': [r['durationInMilliseconds'] / 60_000 if 'durationInMilliseconds' in r else float(r['duration']) for r in rows],
+        'schedule': pd.Series([basal.get(r['embedded']) for r in rows], dtype=object),
+    })
+    times = [pd.Timestamp(at) for at, _ in case['expect']]
+    probes = to_minutes(pd.to_datetime(times, utc=True))
+    minutes = np.arange(probes[0], probes[-1] + 1, dtype=np.int64)
+    zone = ZoneInfo(CASES['timeZone'])
+    offset = {h: int(pd.Timestamp(h * 3600, unit='s', tz=zone).utcoffset().total_seconds() // 60) for h in np.unique(minutes // 60)}
+    offsets = np.array([offset[h] for h in minutes // 60], dtype=np.int64)
+    rates = profile_rates(minutes, offsets, profile_events(switches, stores))
+    assert np.allclose(rates[probes - probes[0]], [rate for _, rate in case['expect']])
 
 
 def test_clarke_zones():

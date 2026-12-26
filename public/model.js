@@ -255,13 +255,15 @@ export function basalSegments ({ start, end, timeline, temps }) {
     if (tb.t > start && tb.t < end) cuts.add(tb.t);
     if (tb.end > start && tb.end < end) cuts.add(tb.end);
   }
-  // Profile schedule boundaries, for every day in the window.
+  // Profile schedule boundaries, for every day in the window and, with a time
+  // shift, the days beside it: by the clock, as days of a clock change are
+  // not 24 hours long.
   const day = new Date(start);
   day.setHours(0, 0, 0, 0);
-  for (let d = day.getTime(); d < end; d += 24 * HOUR) {
+  for (day.setDate(day.getDate() - 1); day.getTime() < end + 24 * HOUR; day.setDate(day.getDate() + 1)) {
     for (const x of timeline) {
       for (const b of x.schedule) {
-        const c = d + b.s * 1000 - x.shift * HOUR;
+        const c = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, 0, b.s).getTime() - x.shift * HOUR;
         if (c > start && c < end) cuts.add(c);
       }
     }

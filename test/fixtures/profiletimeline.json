@@ -1,0 +1,102 @@
+{
+  "about": "Profile switches as AAPS uploads them (`embedded`: the stored profile in profileJson) and the profile basal (U/h) expected at times, for the three timelines of the profile: src/predict/grid.js, public/model.js and modelling/glupred/grid.py. Made-up data.",
+  "timeZone": "Europe/Zurich",
+  "stores": {
+    "P": [{"time": "00:00", "timeAsSeconds": 0, "value": 0.6}, {"time": "06:00", "timeAsSeconds": 21600, "value": 1.0}, {"time": "22:00", "timeAsSeconds": 79200, "value": 0.8}],
+    "Q": [{"time": "00:00", "timeAsSeconds": 0, "value": 2.0}]
+  },
+  "cases": [
+    {
+      "name": "without a switch the default profile runs, by local time",
+      "switches": [],
+      "expect": [["2026-11-10T05:50+01:00", 0.6], ["2026-11-10T06:10+01:00", 1.0], ["2026-11-10T21:50+01:00", 1.0], ["2026-11-10T22:10+01:00", 0.8], ["2026-11-11T00:10+01:00", 0.6]]
+    },
+    {
+      "name": "an activity ended early goes back to the permanent profile",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "P", "percentage": 100, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T14:00:00+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 117, "durationInMilliseconds": 7068000, "embedded": "P"}
+      ],
+      "expect": [["2026-11-10T13:50+01:00", 1.0], ["2026-11-10T14:10+01:00", 0.5], ["2026-11-10T15:50+01:00", 0.5], ["2026-11-10T16:05+01:00", 1.0], ["2026-11-12T12:00+01:00", 1.0]]
+    },
+    {
+      "name": "a switch cancelled within seconds changes nothing, nor what later ones go back to",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "P", "percentage": 100, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T03:27:54+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 0, "durationInMilliseconds": 6000, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T14:00:00+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 120, "durationInMilliseconds": 7200000, "embedded": "P"}
+      ],
+      "expect": [["2026-11-10T03:20+01:00", 0.6], ["2026-11-10T03:35+01:00", 0.6], ["2026-11-10T13:50+01:00", 1.0], ["2026-11-10T15:00+01:00", 0.5], ["2026-11-10T16:10+01:00", 1.0]]
+    },
+    {
+      "name": "an activity goes back to a permanent percentage",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "P (150%)", "percentage": 150, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T14:00:00+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 60, "durationInMilliseconds": 3600000, "embedded": "P"}
+      ],
+      "expect": [["2026-11-10T13:50+01:00", 1.5], ["2026-11-10T14:30+01:00", 0.5], ["2026-11-10T15:10+01:00", 1.5], ["2026-11-10T23:00+01:00", 1.2]]
+    },
+    {
+      "name": "a second activity takes over from the first, and both end at the permanent profile",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "P", "percentage": 100, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T10:00:00+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 120, "durationInMilliseconds": 7200000, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T11:00:00+01:00", "profile": "P (80%)", "percentage": 80, "timeshift": 0, "duration": 120, "durationInMilliseconds": 7200000, "embedded": "P"}
+      ],
+      "expect": [["2026-11-10T10:30+01:00", 0.5], ["2026-11-10T11:30+01:00", 0.8], ["2026-11-10T12:30+01:00", 0.8], ["2026-11-10T13:10+01:00", 1.0]]
+    },
+    {
+      "name": "a permanent switch during an activity stays",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "P", "percentage": 100, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T10:00:00+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 120, "durationInMilliseconds": 7200000, "embedded": "P"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T11:00:00+01:00", "profile": "P (120%)", "percentage": 120, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"}
+      ],
+      "expect": [["2026-11-10T10:30+01:00", 0.5], ["2026-11-10T11:30+01:00", 1.2], ["2026-11-10T12:30+01:00", 1.2], ["2026-11-10T20:00+01:00", 1.2]]
+    },
+    {
+      "name": "an activity without an earlier switch goes back to the default profile",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-10T14:00:00+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 60, "durationInMilliseconds": 3600000, "embedded": "P"}
+      ],
+      "expect": [["2026-11-10T13:50+01:00", 1.0], ["2026-11-10T14:30+01:00", 0.5], ["2026-11-10T15:10+01:00", 1.0]]
+    },
+    {
+      "name": "a switch to another profile and back after an activity",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "Q", "percentage": 100, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "Q"},
+        {"eventType": "Profile Switch", "date": "2026-11-10T14:00:00+01:00", "profile": "Q (50%)", "percentage": 50, "timeshift": 0, "duration": 60, "durationInMilliseconds": 3600000, "embedded": "Q"}
+      ],
+      "expect": [["2026-11-10T13:50+01:00", 2.0], ["2026-11-10T14:30+01:00", 1.0], ["2026-11-10T15:10+01:00", 2.0]]
+    },
+    {
+      "name": "a time shift moves the schedule",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "P", "percentage": 100, "timeshift": 2, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"}
+      ],
+      "expect": [["2026-11-10T03:50+01:00", 0.6], ["2026-11-10T04:10+01:00", 1.0], ["2026-11-10T19:50+01:00", 1.0], ["2026-11-10T20:10+01:00", 0.8]]
+    },
+    {
+      "name": "other clients send whole minutes and no profile",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-11-08T12:00:00+01:00", "profile": "Q", "percentage": 100, "timeshift": 0, "duration": 0, "embedded": null},
+        {"eventType": "Profile Switch", "date": "2026-11-10T14:00:00+01:00", "profile": "P (50%)", "percentage": 50, "timeshift": 0, "duration": 60, "embedded": null}
+      ],
+      "expect": [["2026-11-10T13:50+01:00", 2.0], ["2026-11-10T14:30+01:00", 0.5], ["2026-11-10T15:10+01:00", 2.0]]
+    },
+    {
+      "name": "the schedule follows the clock when summer time ends",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-10-24T12:00:00+02:00", "profile": "P", "percentage": 100, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"}
+      ],
+      "expect": [["2026-10-25T02:30+02:00", 0.6], ["2026-10-25T02:30+01:00", 0.6], ["2026-10-25T05:30+01:00", 0.6], ["2026-10-25T06:30+01:00", 1.0], ["2026-10-25T21:30+01:00", 1.0], ["2026-10-25T22:30+01:00", 0.8]]
+    },
+    {
+      "name": "the schedule follows the clock when summer time starts",
+      "switches": [
+        {"eventType": "Profile Switch", "date": "2026-03-28T12:00:00+01:00", "profile": "P", "percentage": 100, "timeshift": 0, "duration": 0, "durationInMilliseconds": 0, "embedded": "P"}
+      ],
+      "expect": [["2026-03-29T01:30+01:00", 0.6], ["2026-03-29T05:30+02:00", 0.6], ["2026-03-29T06:30+02:00", 1.0], ["2026-03-29T21:30+02:00", 1.0], ["2026-03-29T22:30+02:00", 0.8]]
+    }
+  ]
+}
