@@ -199,7 +199,9 @@ export async function profile (data, { at, units, timeZone }) {
     since: localTime(p.date, timeZone),
     percentage: p.percentage ?? 100,
     timeshiftHours: p.timeshift ?? 0,
-    note: 'Schedules are the profile as stored, before the percentage and time shift of the switch.',
+    note: p.effective && p.timeshift
+      ? 'Schedules are at 100%, before the percentage of the switch, with its time shift applied.'
+      : 'Schedules are the profile as stored, before the percentage and time shift of the switch.',
     timeZone: p.timezone,
     diaHours: p.dia,
     units,

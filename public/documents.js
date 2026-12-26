@@ -3,6 +3,7 @@
 
 import { cacheRange, cachedRange } from './browser-cache.js';
 import { request } from './local.js';
+import { isPermanentSwitch, switchesInEffect } from './model.js';
 
 export const PAGE = 1000;
 // What the chart needs of a treatment; profile switches add their profile.
@@ -48,7 +49,16 @@ export async function fetchRange (col, field, from, to, query = '') {
   return result;
 }
 
-/** The latest profile switch before `t`: the profile in effect at the start of loaded data. */
-export function fetchSwitchBefore (t) {
-  return api(`/api/v3/treatments?eventType$re=Profile%20Switch$&created_at$lt=${new Date(t).toISOString()}&sort$desc=created_at&limit=1`);
+/**
+ * The profile switches before `t` that set the profile at the start of loaded
+ * data: the latest and, if that is a temporary one, the permanent one it goes
+ * back to (none found: the default profile). Oldest first.
+ */
+export async function fetchSwitchesBefore (t) {
+  const before = `created_at$lt=${new Date(t).toISOString()}&sort$desc=created_at`;
+  const latest = await api(`/api/v3/treatments?eventType$re=Profile%20Switch$&${before}&limit=1`);
+  if (!latest.length || latest[0].eventType !== 'Profile Switch' || isPermanentSwitch(latest[0])) return latest;
+  // Those cancelled within their first minute have a duration of 0 too.
+  const untilNext = await api(`/api/v3/treatments?eventType=Profile%20Switch&duration=0&${before}&limit=20`);
+  return switchesInEffect([...untilNext, ...latest]);
 }

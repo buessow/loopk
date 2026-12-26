@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, basalSegments, glucoseSeries, cobSeries, iobSeries, forecastSeries, profileTimeline, tempBasals, eventSeries, gmiFromMmol, insulinPerDay, onBoard, timeInRanges, trendDirection, DAY, HOUR, MIN } from '../public/model.js';
+import { buildModel, basalSegments, glucoseSeries, cobSeries, iobSeries, forecastSeries, profileTimeline, switchesInEffect, tempBasals, eventSeries, gmiFromMmol, insulinPerDay, onBoard, timeInRanges, trendDirection, DAY, HOUR, MIN } from '../public/model.js';
 
 const profile = {
   defaultProfile: 'P',
@@ -33,6 +33,35 @@ test('profile switch percentage scales the profile', () => {
   const tl = profileTimeline(profile, [{ eventType: 'Profile Switch', date: localTime(7), profile: 'P', percentage: 150 }]);
   const segs = basalSegments({ start: localTime(6), end: localTime(8), timeline: tl, temps: [] });
   assert.deepEqual(segs.map((s) => s.prof), [1.0, 1.5]);
+});
+
+const switchTo = (date, percentage, ms = 0) => ({ eventType: 'Profile Switch', date, profile: 'P', percentage, duration: Math.floor(ms / MIN), durationInMilliseconds: ms });
+const profileSteps = (switches, from, to) => basalSegments({ start: from, end: to, timeline: profileTimeline(profile, switches), temps: [] })
+  .map((s) => [(s.t0 - from) / MIN, s.prof]);
+
+test('a temporary profile switch goes back to the last permanent one when it ends', () => {
+  const activity = switchTo(localTime(9), 50, 117.8 * MIN);
+  const steps = [[0, 1], [60, 0.5], [177.8, 1]];
+  // to the default profile, and to a permanent switch
+  assert.deepEqual(profileSteps([activity], localTime(8), localTime(14)), steps);
+  assert.deepEqual(profileSteps([switchTo(localTime(7), 150), activity], localTime(8), localTime(14)), [[0, 1.5], [60, 0.5], [177.8, 1.5]]);
+  // a switch set while it runs takes over; order doesn't matter
+  assert.deepEqual(profileSteps([switchTo(localTime(10), 80), activity], localTime(8), localTime(14)), [[0, 1], [60, 0.5], [120, 0.8]]);
+  // whole minutes alone, as other clients send them
+  assert.deepEqual(profileSteps([{ eventType: 'Profile Switch', date: localTime(9), percentage: 50, duration: 120 }], localTime(8), localTime(14)), [[0, 1], [60, 0.5], [180, 1]]);
+});
+
+test('a switch cancelled within its first minute is not the profile later ones go back to', () => {
+  const steps = profileSteps([switchTo(localTime(8, 30), 50, 6000), switchTo(localTime(9), 50, 60 * MIN)], localTime(8), localTime(14));
+  assert.deepEqual(steps, [[0, 1], [30, 0.5], [30.1, 1], [60, 0.5], [120, 1]]);
+});
+
+test('the switches in effect are the last and the last permanent one', () => {
+  const [a, b, c, d] = [switchTo(1000, 100), switchTo(2000, 120), switchTo(3000, 50, 6000), switchTo(4000, 50, HOUR)];
+  assert.deepEqual(switchesInEffect([d, b, a, c]), [b, d]);
+  assert.deepEqual(switchesInEffect([a, b]), [b]);
+  assert.deepEqual(switchesInEffect([c]), [c]);
+  assert.deepEqual(switchesInEffect([]), []);
 });
 
 test('events: boluses, SMBs, carbs, BG checks in mmol', () => {

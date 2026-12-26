@@ -3,7 +3,7 @@ import pandas as pd
 
 from glupred.actions import carb_kernel, exponential_insulin_iob, insulin_kernel
 from glupred.features import committed
-from glupred.grid import basal_rates, profile_events, to_minutes
+from glupred.grid import basal_rates, profile_events, profile_rates, to_minutes
 from glupred.metrics import clarke_zone
 
 
@@ -70,6 +70,18 @@ def test_temporary_profile_switch_reverts_to_the_permanent_profile():
     events = profile_events(switches, stores)
     assert [(e[0], e[2]) for e in events[1:]] == [(10, 100.0), (100, 50.0), (130, 100.0)]
     assert to_minutes(ts(130))[0] == 130
+
+
+def test_a_switch_cancelled_within_its_first_minute_reverts_at_once():
+    switches = pd.DataFrame({
+        'date': ts(10, 100, 200), 'profile': ['A', 'A', 'A'], 'percentage': [100.0, 50.0, 50.0], 'timeshift': [0, 0, 0],
+        'duration': [0.0, 0.1, 30.0], 'schedule': [[[0, 1.0]]] * 3,
+    })
+    stores = pd.DataFrame({'date': ts(0), 'default_profile': ['A'], 'name': ['A'], 'schedule': [[[0, 1.0]]]})
+    minutes = np.arange(0, 300, dtype=np.int64)
+    rates = profile_rates(minutes, np.zeros(300, dtype=np.int64), profile_events(switches, stores))
+    assert (rates[:200] == 1.0).all()
+    assert (rates[200:230] == 0.5).all() and (rates[230:] == 1.0).all()
 
 
 def test_clarke_zones():

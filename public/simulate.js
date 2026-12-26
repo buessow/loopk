@@ -11,7 +11,7 @@ import {
 import { buildModel } from './model.js';
 import { loopRuns } from './loopruns.js';
 import { chartSvg, geometry, hoverSvg, nearest } from './glucosechart.js';
-import { DEVICESTATUS_FIELDS, TREATMENT_FIELDS, api, fetchRange, fetchSwitchBefore } from './documents.js';
+import { DEVICESTATUS_FIELDS, TREATMENT_FIELDS, api, fetchRange, fetchSwitchesBefore } from './documents.js';
 import { clearCache, useCacheFor } from './browser-cache.js';
 import { request } from './local.js';
 import { setupTheme } from './theme.js';
@@ -243,7 +243,7 @@ async function chartData (from, to) {
     fetchRange('devicestatus', 'date', from - HOUR, to, '&fields=' + DEVICESTATUS_FIELDS).catch(() => []),
     fetchRange('heartrate', 'date', from, to, '&fields=identifier,date,srvModified,beatsPerMinute').catch(() => []),
     api('/api/v3/profile?sort$desc=date&limit=1'),
-    fetchSwitchBefore(from),
+    fetchSwitchesBefore(from),
   ]);
   const data = buildModel({ entries, treatments, devicestatus, heartrate, predictions: [], profile: profiles[0], switchesBefore, start: from, now: to });
   data.loop = loopRuns(devicestatus);

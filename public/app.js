@@ -1,9 +1,9 @@
-import { buildModel, docTime, glucoseSeries, gmiFromMmol, insulinPerDay, timeInRanges, trendDirection, MIN, HOUR, DAY, MGDL_PER_MMOL } from './model.js';
+import { buildModel, docTime, glucoseSeries, gmiFromMmol, insulinPerDay, switchesInEffect, timeInRanges, trendDirection, MIN, HOUR, DAY, MGDL_PER_MMOL } from './model.js';
 import { setupTheme } from './theme.js';
 import { HI, LO, chartSvg, dayHm, esc, f1, geometry as chartGeometry, hm, hoverSvg } from './glucosechart.js';
 import { claudeLink, claudePrompt } from './askclaude.js';
 import { loopRuns } from './loopruns.js';
-import { DEVICESTATUS_FIELDS, PAGE, TREATMENT_FIELDS, api, fetchRange, fetchSwitchBefore } from './documents.js';
+import { DEVICESTATUS_FIELDS, PAGE, TREATMENT_FIELDS, api, fetchRange, fetchSwitchesBefore } from './documents.js';
 import { missNote, missSelection, missSummary } from './misses.js';
 import { OVERLAYS, parseView, viewSearch } from './view.js';
 import { request } from './local.js';
@@ -195,7 +195,7 @@ async function loadRecent ({ refreshCache = true } = {}) {
     fetchSeries(from, null),
     api('/api/v3/devicestatus?sort$desc=created_at&limit=3'),
     api('/api/v3/profile?sort$desc=date&limit=1'),
-    fetchSwitchBefore(from),
+    fetchSwitchesBefore(from),
     api('/api/v3/entries?type=sgv&sort$desc=date&limit=1&fields=identifier,date,srvModified,sgv,direction,type,device'),
     // Optional: the page works without it.
     api('/api/prediction').catch(() => null),
@@ -257,7 +257,7 @@ async function ensureLoaded () {
     $('loading').hidden = false;
     const [series, switchesBefore] = await Promise.all([
       fetchSeries(job.from, job.to),
-      job.from < state.loadedFrom ? fetchSwitchBefore(job.from) : null,
+      job.from < state.loadedFrom ? fetchSwitchesBefore(job.from) : null,
     ]);
     for (const k of WINDOW_SERIES) state.win[k] = merge(state.win[k], series[k]);
     if (job.from < state.loadedFrom) {
@@ -299,9 +299,9 @@ function trim () {
   const w = state.win;
   let changed = false;
   if (state.loadedFrom < from) {
-    // The newest switch dropped is the profile in effect from the new start.
+    // The switches dropped that set the profile from the new start on.
     const before = [...w.switchesBefore, ...w.treatments.filter((d) => docTime(d) < from && /Profile Switch$/.test(d.eventType || ''))];
-    w.switchesBefore = before.length ? [before[before.length - 1]] : [];
+    w.switchesBefore = switchesInEffect(before);
     state.loadedFrom = from;
     changed = true;
   }

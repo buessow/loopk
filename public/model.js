@@ -169,25 +169,58 @@ function scheduleRate (schedule, t, timeshiftH = 0) {
   return rate;
 }
 
-/** Profile in effect over time: [{ t, schedule, pct, shift }] ascending. */
+/** How long a treatment lasts (ms). AAPS's whole minutes are 0 for a switch cancelled within its first minute. */
+const durationMs = (d) => num(d.durationInMilliseconds) ?? (num(d.duration) ?? 0) * MIN;
+
+const byTime = (docs) => docs.filter((d) => docTime(d) != null).sort((a, b) => docTime(a) - docTime(b));
+
+/** Whether a document switches the profile until the next switch. */
+export const isPermanentSwitch = (d) => d.eventType === 'Profile Switch' && !(durationMs(d) > 0);
+
+/**
+ * The profile switches that set the profile after the last of `switches`:
+ * that one and, for when it ends, the last permanent one. Oldest first.
+ */
+export function switchesInEffect (switches) {
+  const sorted = byTime(switches);
+  const last = sorted.at(-1);
+  const permanent = sorted.filter(isPermanentSwitch).at(-1);
+  return [...new Set([permanent, last])].filter(Boolean);
+}
+
+/**
+ * Profile in effect over time: [{ t, schedule, pct, shift }] ascending. A
+ * temporary switch goes back to the last permanent one when it ends, or to
+ * the default profile.
+ */
 export function profileTimeline (profileDoc, switches) {
   const timeline = [];
+  let permanent = null;
   const store = profileDoc?.store || {};
   const defaultName = profileDoc?.defaultProfile;
   const def = basalSchedule(store[defaultName]) || basalSchedule(Object.values(store)[0]);
-  if (def) timeline.push({ t: -Infinity, schedule: def, pct: 100, shift: 0 });
-  for (const d of switches) {
+  if (def) timeline.push(permanent = { t: -Infinity, schedule: def, pct: 100, shift: 0 });
+  const sorted = byTime(switches);
+  sorted.forEach((d, i) => {
     const t = docTime(d);
-    if (t == null) continue;
     if (d.eventType === 'Effective Profile Switch') {
       const sched = basalSchedule(parseProfileJson(d.profileJson));
       if (sched) timeline.push({ t, schedule: sched, pct: 100, shift: 0 });
     } else if (d.eventType === 'Profile Switch') {
       const sched = basalSchedule(parseProfileJson(d.profileJson)) || basalSchedule(store[d.profile]) || def;
-      if (sched) timeline.push({ t, schedule: sched, pct: num(d.percentage) ?? 100, shift: num(d.timeshift) ?? 0 });
+      if (!sched) return;
+      const p = { t, schedule: sched, pct: num(d.percentage) ?? 100, shift: num(d.timeshift) ?? 0 };
+      timeline.push(p);
+      if (isPermanentSwitch(d)) {
+        permanent = p;
+        return;
+      }
+      const end = t + durationMs(d);
+      const next = i + 1 < sorted.length ? docTime(sorted[i + 1]) : Infinity;
+      if (permanent && end < next) timeline.push({ ...permanent, t: end });
     }
-  }
-  return timeline.sort((a, b) => a.t - b.t);
+  });
+  return timeline;
 }
 
 function profileRateAt (timeline, t) {
@@ -203,8 +236,7 @@ export function tempBasals (treatments) {
     .filter((d) => d.eventType === 'Temp Basal')
     .map((d) => {
       const t = docTime(d);
-      const ms = num(d.durationInMilliseconds) ?? (num(d.duration) ?? 0) * MIN;
-      return { t, end: t + ms, absolute: num(d.absolute) ?? num(d.rate), percent: num(d.percent) };
+      return { t, end: t + durationMs(d), absolute: num(d.absolute) ?? num(d.rate), percent: num(d.percent) };
     })
     .filter((x) => x.t != null)
     .sort((a, b) => a.t - b.t);

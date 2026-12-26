@@ -14,6 +14,7 @@
 import { NightscoutClient } from '../../sync/client.js';
 import { prepare } from '../../sync/normalize.js';
 import { postgresSource } from '../postgres/index.js';
+import { PERMANENT_SWITCH, SWITCH_IN_EFFECT } from '../postgres/records.js';
 import { Coverage } from './coverage.js';
 import { memorySettings } from './settings.js';
 export { documentSettings, loopkSettings, memorySettings, settingsDocument } from './settings.js';
@@ -43,14 +44,14 @@ const PROFILE_EVENTS = ['Profile Switch', 'Effective Profile Switch', 'Note'];
 // What "the latest before" looks for, as SQL over the cache's treatments ($1: the time).
 const LATEST = {
   // the last permanent switch, which later temporary ones go back to (treatments.forModel)
-  permanentSwitch: `SELECT 1 FROM treatments WHERE event_type = 'Profile Switch' AND coalesce(duration, 0) = 0
-    AND date <= $1 AND is_valid IS DISTINCT FROM false LIMIT 1`,
+  permanentSwitch: `SELECT 1 FROM treatments t WHERE ${PERMANENT_SWITCH}
+    AND t.date <= $1 AND t.is_valid IS DISTINCT FROM false LIMIT 1`,
   // the last effective profile switch (treatments.forReplay)
   effectiveSwitch: `SELECT 1 FROM treatments WHERE event_type = 'Note' AND original_profile_name IS NOT NULL
     AND date <= $1 AND is_valid IS DISTINCT FROM false LIMIT 1`,
-  // the last switch with its profile (profiles.switchedAt)
+  // the switch in effect, with its profile (profiles.switchedAt)
   switchWithProfile: `SELECT 1 FROM treatments t JOIN treatment_profiles p ON p.treatment_identifier = t.identifier
-    WHERE t.event_type IN ('Profile Switch', 'Effective Profile Switch') AND t.date <= $1 AND t.is_valid IS DISTINCT FROM false LIMIT 1`,
+    WHERE ${SWITCH_IN_EFFECT} AND t.is_valid IS DISTINCT FROM false LIMIT 1`,
   // any profile switch (the glucose page's search for the one in effect)
   anySwitch: `SELECT 1 FROM treatments WHERE event_type = 'Profile Switch' AND date <= $1 AND is_valid IS DISTINCT FROM false LIMIT 1`,
 };
@@ -295,8 +296,10 @@ class Loader {
     let from = null;
     let to = null;
     let switches = false;
+    let permanent = false;
     for (const { field, operator, value } of filter) {
       if (field === 'eventType' && /Profile Switch/.test(String(value))) switches = true;
+      if (field === 'duration' && operator === 'eq' && Number(value) === 0) permanent = true;
       // date and created_at are the same time
       if (field !== 'date' && field !== 'created_at') continue;
       const t = ms(value);
@@ -306,9 +309,9 @@ class Loader {
       if (operator === 'eq') [from, to] = [t, t + 1];
     }
     to = to ?? now() + MIN;
-    // A search back from a time (sort descending, a limit): the switch in
-    // effect then, or the day before it.
-    if (from == null && switches) return this.ensure([latest('anySwitch', to)]);
+    // A search back from a time (sort descending, a limit): the last switch
+    // before it, or the last permanent one; else the day before it.
+    if (from == null && switches) return this.ensure([latest(permanent ? 'permanentSwitch' : 'anySwitch', to)]);
     return this.ensure([range(collection, from ?? to - DAY, upTo(to))]);
   }
 }

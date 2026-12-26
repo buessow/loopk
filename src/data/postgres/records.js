@@ -14,6 +14,27 @@ const VALID = 'is_valid IS DISTINCT FROM false';
 const ms = (d) => new Date(d).getTime();
 const schedule = () => `json_agg(json_build_array(coalesce(s.seconds, extract(epoch FROM s.time::time)::int), s.value) ORDER BY s.position)`;
 
+/**
+ * How long a treatment `t` lasts, in minutes. AAPS sends whole minutes in
+ * `duration`, so 0 for a profile switch cancelled within its first minute;
+ * its milliseconds tell that from a permanent one.
+ */
+const MINUTES = 'coalesce(t.duration_in_milliseconds / 60000.0, t.duration, 0)::float8';
+
+/** SQL condition for the treatments `t` that switch the profile until the next switch. */
+export const PERMANENT_SWITCH = `t.event_type = 'Profile Switch' AND ${MINUTES} = 0`;
+
+/** SQL condition for the effective profile switches `t`; AAPS uploads them as notes. */
+const EFFECTIVE_SWITCH = "(t.event_type = 'Effective Profile Switch' OR (t.event_type = 'Note' AND t.original_profile_name IS NOT NULL))";
+
+/**
+ * SQL condition for the switches `t` that can set the profile at $1: the
+ * effective ones (AAPS uploads one when a temporary switch ends, too), and
+ * profile switches that have not ended by then.
+ */
+export const SWITCH_IN_EFFECT = `t.date <= $1 AND (${EFFECTIVE_SWITCH}
+       OR (t.event_type = 'Profile Switch' AND (${MINUTES} = 0 OR t.date + ${MINUTES} * interval '1 minute' > $1)))`;
+
 // --- glucose --------------------------------------------------------------------
 
 const HOURLY_GLUCOSE = `
@@ -57,13 +78,13 @@ const MODEL_TREATMENTS = {
   // From the last permanent switch before the window: it sets the profile
   // that the later ones go back to.
   profileSwitches: `SELECT t.date, t.profile, coalesce(t.percentage, 100)::float8 AS percentage,
-       coalesce(t.timeshift, 0)::float8 AS timeshift, coalesce(t.duration, 0)::float8 AS duration,
+       coalesce(t.timeshift, 0)::float8 AS timeshift, ${MINUTES} AS duration,
        (SELECT ${schedule()} FROM treatment_profile_schedules s
          WHERE s.treatment_identifier = t.identifier AND s.kind = 'basal') AS schedule
      FROM treatments t
      WHERE t.event_type = 'Profile Switch' AND t.date < $2 AND t.${VALID}
-       AND t.date >= coalesce((SELECT max(date) FROM treatments WHERE event_type = 'Profile Switch'
-                                  AND coalesce(duration, 0) = 0 AND date <= $1 AND ${VALID}), '-infinity')
+       AND t.date >= coalesce((SELECT max(t.date) FROM treatments t
+                                WHERE ${PERMANENT_SWITCH} AND t.date <= $1 AND t.${VALID}), '-infinity')
      ORDER BY t.date`,
   profileStores: `SELECT p.date, p.default_profile, s.name, ${schedule()} AS schedule
      FROM profile p JOIN profile_store_schedules s ON s.profile_identifier = p.identifier
@@ -131,15 +152,18 @@ const CONFIGURATION = `SELECT date, configuration_aps AS aps, configuration_sens
 
 // --- profiles ------------------------------------------------------------------------
 
-// The profile of the newest switch with an embedded profile at or before a
-// time, and the default profile of the newest stored profile.
-const SWITCH_PROFILE = `SELECT t.date, t.profile AS name, p.dia::float8 AS dia, p.units, p.timezone,
-     t.percentage::float8 AS percentage, t.timeshift::float8 AS timeshift,
+// The profile of the switch with an embedded profile in effect at a time, and
+// the default profile of the newest stored profile. An `effective` switch has
+// its percentage and time shift applied to its schedules.
+const SWITCH_PROFILE = `SELECT t.date, coalesce(CASE WHEN ${EFFECTIVE_SWITCH} THEN t.original_profile_name END, t.profile) AS name,
+     p.dia::float8 AS dia, p.units, p.timezone, ${EFFECTIVE_SWITCH} AS effective,
+     coalesce(CASE WHEN ${EFFECTIVE_SWITCH} THEN t.original_percentage END, t.percentage)::float8 AS percentage,
+     coalesce(CASE WHEN ${EFFECTIVE_SWITCH} THEN t.original_timeshift END, t.timeshift)::float8 AS timeshift,
      (SELECT json_object_agg(kind, v) FROM (
         SELECT kind, json_agg(json_build_array(coalesce(seconds, extract(epoch FROM time::time)::int), value) ORDER BY position) AS v
         FROM treatment_profile_schedules s WHERE s.treatment_identifier = t.identifier GROUP BY kind) k) AS schedules
    FROM treatments t JOIN treatment_profiles p ON p.treatment_identifier = t.identifier
-   WHERE t.event_type IN ('Profile Switch', 'Effective Profile Switch') AND t.date <= $1 AND t.${VALID}
+   WHERE ${SWITCH_IN_EFFECT} AND t.${VALID}
    ORDER BY t.date DESC LIMIT 1`;
 
 const STORE_PROFILE = `SELECT p.date, s.name, s.dia::float8 AS dia, coalesce(s.units, p.units) AS units, s.timezone,
@@ -261,8 +285,8 @@ export function recordStores (pool) {
               ORDER BY s.treatment_identifier, s.kind, s.position`),
           q(`SELECT date, coalesce(duration, 0)::float8 AS duration, target_bottom::float8 AS low, target_top::float8 AS high, units
               FROM treatments WHERE event_type = 'Temporary Target' AND date >= $1 AND date <= $2 AND ${VALID} ORDER BY date`),
-          q(`SELECT date, event_type, coalesce(duration, 0)::float8 AS duration FROM treatments
-              WHERE event_type IN ('Site Change', 'Profile Switch') AND date >= $1 AND date <= $2 AND ${VALID} ORDER BY date`),
+          q(`SELECT t.date, t.event_type, ${MINUTES} AS duration FROM treatments t
+              WHERE t.event_type IN ('Site Change', 'Profile Switch') AND t.date >= $1 AND t.date <= $2 AND t.${VALID} ORDER BY t.date`),
         ]);
         return { boluses, temps, carbs, eps, schedules, targets, events };
       },
@@ -313,7 +337,7 @@ export function recordStores (pool) {
     },
 
     profiles: {
-      /** The newest profile switch with an embedded profile at or before `at`, or null. */
+      /** The profile switch with an embedded profile in effect at `at`, or null. */
       switchedAt: (at) => one(SWITCH_PROFILE, [new Date(at)]),
       /** The default profile of the newest stored profile at or before `at`, or null. */
       storedAt: (at) => one(STORE_PROFILE, [new Date(at)]),
