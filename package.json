@@ -15,6 +15,7 @@
     "token": "node --env-file-if-exists=.env src/cli/token.js",
     "monitor": "node --env-file-if-exists=.env scripts/monitor.js",
     "test": "node --env-file-if-exists=.env --test --test-concurrency=1 'test/**/*.test.js'",
+    "check:profile": "node --env-file-if-exists=.env scripts/check-profile.js",
     "analyze:mongo": "node --env-file-if-exists=.env scripts/mongo-analyze.js",
     "migrate:mongo": "node --env-file-if-exists=.env scripts/mongo-migrate.js"
   },
@@ -33,6 +34,7 @@
   },
   "devDependencies": {
     "mongodb": "^6.21.0",
+    "playwright-core": "^1.66.1",
     "supertest": "^7.3.1"
   }
 }

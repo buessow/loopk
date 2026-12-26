@@ -67,7 +67,7 @@ if [ "$RUN_TESTS" = 1 ]; then
   echo '== npm test'
   log=$(mktemp -t loopk-deploy-test)
   npm test --silent > "$log" 2>&1 || { tail -30 "$log"; die "tests failed; nothing was pushed (log: $log)"; }
-  grep -E '^ℹ (pass|fail)' "$log" | tr '\n' ' '; echo
+  grep -E '^ℹ (pass|fail|skipped)' "$log" | tr '\n' ' '; echo
 fi
 
 # Runs of a workflow for this commit (some exist already on a redeploy).

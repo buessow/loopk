@@ -37,3 +37,7 @@ Nightscout differs from a Loopk upstream: it has no heart rate collection (Loopk
 ## Tests
 
 `npm test` runs against `TEST_DATABASE_URL` (the `loopk_test` database); with `TEST_DATA_SOURCE=memory` it runs against an in-memory database instead, which needs no Postgres.
+
+`test/pages.test.js` opens every page in a real browser over made-up data, through `playwright-core`, which brings no browser of its own: it uses the Chrome, Edge or Chromium installed, or the one at `CHROME_PATH`, and is skipped if there is none (`npm test` counts it as skipped). `PAGES_SCREENSHOTS=<folder>` keeps pictures of the pages.
+
+`npm run check:profile` checks real data instead: whether the profile Loopk has at each loop run of the last 7 days (`--days`, `--to`) is the one AAPS says it dosed with. It reads `DATABASE_URL`, or a server with `--url` and a read token in `LOOPK_TOKEN`, with this checkout's code, so it can check a change to how profiles are read before it is deployed.
