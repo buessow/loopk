@@ -3,7 +3,7 @@ import { setupTheme } from './theme.js';
 import { HI, LO, chartSvg, dayHm, esc, f1, geometry as chartGeometry, hm, hoverSvg } from './glucosechart.js';
 import { claudeLink, claudePrompt } from './askclaude.js';
 import { loopRuns } from './loopruns.js';
-import { DEVICESTATUS_FIELDS, PAGE, TREATMENT_FIELDS, api, fetchRange, fetchSwitchesBefore } from './documents.js';
+import { DEVICESTATUS_FIELDS, ENTRY_FIELDS, FIELDS, HEARTRATE_FIELDS, PAGE, TREATMENT_FIELDS, api, fetchRange, fetchSwitchesBefore } from './documents.js';
 import { missNote, missSelection, missSummary } from './misses.js';
 import { OVERLAYS, parseView, viewSearch } from './view.js';
 import { request } from './local.js';
@@ -119,10 +119,10 @@ async function fetchPredictions (from, to) {
 /** Entries, treatments, device status, heart rate and recorded predictions in [from, to). */
 async function fetchSeries (from, to) {
   const [entries, treatments, devicestatus, heartrate, predictions] = await Promise.all([
-    fetchRange('entries', 'date', from, to, '&type=sgv&fields=identifier,date,srvModified,sgv,direction,type,device'),
+    fetchRange('entries', 'date', from, to, '&type=sgv&fields=' + ENTRY_FIELDS),
     fetchRange('treatments', 'created_at', from, to, '&fields=' + TREATMENT_FIELDS),
     fetchRange('devicestatus', 'date', from, to, '&fields=' + DEVICESTATUS_FIELDS).catch(() => []),
-    fetchRange('heartrate', 'date', from, to, '&fields=identifier,date,srvModified,beatsPerMinute').catch(() => []),
+    fetchRange('heartrate', 'date', from, to, '&fields=' + HEARTRATE_FIELDS).catch(() => []),
     fetchPredictions(from, to),
   ]);
   return { entries, treatments, devicestatus, heartrate, predictions };
@@ -138,7 +138,7 @@ async function syncCollection (collection) {
   if (cursor == null) return false;
   let changed = false;
   for (;;) {
-    const docs = await api(`/api/v3/${collection}/history/${cursor}?limit=${PAGE}`);
+    const docs = await api(`/api/v3/${collection}/history/${cursor}?limit=${PAGE}&fields=${FIELDS[collection]},isValid`);
     if (!docs.length) return changed;
     await applyChanges(collection, docs);
     changed = true;
@@ -193,10 +193,10 @@ async function loadRecent ({ refreshCache = true } = {}) {
   const from = now - RECENT;
   const [series, devicestatus, profiles, switchesBefore, lastEntry, prediction] = await Promise.all([
     fetchSeries(from, null),
-    api('/api/v3/devicestatus?sort$desc=created_at&limit=3'),
+    api('/api/v3/devicestatus?sort$desc=created_at&limit=3&fields=' + DEVICESTATUS_FIELDS),
     api('/api/v3/profile?sort$desc=date&limit=1'),
     fetchSwitchesBefore(from),
-    api('/api/v3/entries?type=sgv&sort$desc=date&limit=1&fields=identifier,date,srvModified,sgv,direction,type,device'),
+    api('/api/v3/entries?type=sgv&sort$desc=date&limit=1&fields=' + ENTRY_FIELDS),
     // Optional: the page works without it.
     api('/api/prediction').catch(() => null),
   ]);

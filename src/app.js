@@ -51,7 +51,7 @@ export function createApp (ctx, { requestLog = false } = {}) {
   app.set('etag', false);
   app.set('trust proxy', true);
   if (requestLog) app.use(logRequests());
-  // A week of device status is megabytes of JSON, a fourteenth of that in gzip.
+  // A week of device status is megabytes of JSON, an eleventh of that in gzip.
   app.use(compression());
   app.use(cookieParser());
   app.use((req, res, next) => {

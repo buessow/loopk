@@ -184,15 +184,39 @@ function sameValue (a, b) {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Projection by the `fields` query parameter. */
+/** The `fields` as a tree: { date: null, openaps: { iob: { iob: null } } }; null takes the whole value. */
+function fieldTree (fields) {
+  const tree = new Map();
+  for (const field of fields) {
+    const parts = field.split('.');
+    const last = parts.pop();
+    let node = tree;
+    for (const part of parts) {
+      if (node && !node.has(part)) node.set(part, new Map());
+      node = node?.get(part); // null: the whole value is taken already
+    }
+    node?.set(last, null);
+  }
+  return tree;
+}
+
+function pick (value, tree) {
+  if (!tree || value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((v) => pick(v, tree));
+  const out = {};
+  for (const [field, below] of tree) if (Object.hasOwn(value, field) && value[field] !== undefined) out[field] = pick(value[field], below);
+  return out;
+}
+
+/**
+ * Projection by the `fields` query parameter, a list of fields. Beyond
+ * Nightscout's API, a field can be a path into objects and the objects of
+ * lists: `openaps.suggested.COB`.
+ */
 export function projector (fieldsParam) {
-  const specific = fieldsParam && fieldsParam !== '_all' ? fieldsParam.split(',') : null;
-  return (doc) => {
-    if (!specific) return doc;
-    const out = {};
-    for (const f of specific) if (doc[f] !== undefined) out[f] = doc[f];
-    return out;
-  };
+  if (!fieldsParam || fieldsParam === '_all') return (doc) => doc;
+  const tree = fieldTree(String(fieldsParam).split(','));
+  return (doc) => pick(doc, tree);
 }
 
 /** Renders a result as json (default), csv or xml depending on Accept. */

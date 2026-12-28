@@ -6,10 +6,20 @@ import { request } from './local.js';
 import { isPermanentSwitch, switchesInEffect } from './model.js';
 
 export const PAGE = 1000;
+export const ENTRY_FIELDS = 'identifier,date,srvModified,sgv,direction,type,device';
+export const HEARTRATE_FIELDS = 'identifier,date,srvModified,beatsPerMinute';
 // What the chart needs of a treatment; profile switches add their profile.
 export const TREATMENT_FIELDS = 'identifier,date,created_at,srvModified,eventType,type,isSMB,insulin,carbs,glucose,units,'
   + 'duration,durationInMilliseconds,absolute,rate,percent,profile,profileJson,percentage,timeshift';
-export const DEVICESTATUS_FIELDS = 'identifier,date,srvModified,openaps,loop';
+// What the page reads of a loop run (loopruns.js) and of the insulin and carbs
+// on board (model.js): less than half of the device status, the rest is mostly
+// the algorithm's console output.
+const RUN_FIELDS = ['algorithm', 'runningDynamicIsf', 'bg', 'eventualBG', 'targetBG', 'variable_sens', 'sensitivityRatio', 'IOB', 'COB',
+  'insulinReq', 'rate', 'duration', 'units', 'smb', 'reason', 'predBGs'];
+export const DEVICESTATUS_FIELDS = ['identifier', 'date', 'created_at', 'srvModified', 'openaps.iob.iob',
+  ...['suggested', 'enacted'].flatMap((run) => RUN_FIELDS.map((f) => `openaps.${run}.${f}`)), 'loop.iob.iob', 'loop.cob.cob'].join(',');
+/** The fields of each collection the pages read, in searches and in the changes since. */
+export const FIELDS = { entries: ENTRY_FIELDS, treatments: TREATMENT_FIELDS, devicestatus: DEVICESTATUS_FIELDS, heartrate: HEARTRATE_FIELDS };
 
 export async function api (path) {
   const res = await request(path, { credentials: 'same-origin' });

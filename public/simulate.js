@@ -11,7 +11,7 @@ import {
 import { buildModel } from './model.js';
 import { loopRuns } from './loopruns.js';
 import { chartSvg, geometry, hoverSvg, nearest } from './glucosechart.js';
-import { DEVICESTATUS_FIELDS, TREATMENT_FIELDS, api, fetchRange, fetchSwitchesBefore } from './documents.js';
+import { DEVICESTATUS_FIELDS, ENTRY_FIELDS, HEARTRATE_FIELDS, TREATMENT_FIELDS, api, fetchRange, fetchSwitchesBefore } from './documents.js';
 import { clearCache, useCacheFor } from './browser-cache.js';
 import { request } from './local.js';
 import { setupTheme } from './theme.js';
@@ -238,10 +238,10 @@ function reset () {
 /** The glucose page's model of [from, to]: readings, treatments, the loop's runs, heart rate. */
 async function chartData (from, to) {
   const [entries, treatments, devicestatus, heartrate, profiles, switchesBefore] = await Promise.all([
-    fetchRange('entries', 'date', from - 6 * HOUR, to, '&type=sgv&fields=identifier,date,srvModified,sgv,direction,type,device'),
+    fetchRange('entries', 'date', from - 6 * HOUR, to, '&type=sgv&fields=' + ENTRY_FIELDS),
     fetchRange('treatments', 'created_at', from, to, '&fields=' + TREATMENT_FIELDS),
     fetchRange('devicestatus', 'date', from - HOUR, to, '&fields=' + DEVICESTATUS_FIELDS).catch(() => []),
-    fetchRange('heartrate', 'date', from, to, '&fields=identifier,date,srvModified,beatsPerMinute').catch(() => []),
+    fetchRange('heartrate', 'date', from, to, '&fields=' + HEARTRATE_FIELDS).catch(() => []),
     api('/api/v3/profile?sort$desc=date&limit=1'),
     fetchSwitchesBefore(from),
   ]);
