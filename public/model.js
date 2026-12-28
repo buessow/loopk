@@ -169,8 +169,15 @@ function scheduleRate (schedule, t, timeshiftH = 0) {
   return rate;
 }
 
-/** How long a treatment lasts (ms). AAPS's whole minutes are 0 for a switch cancelled within its first minute. */
-const durationMs = (d) => num(d.durationInMilliseconds) ?? (num(d.duration) ?? 0) * MIN;
+/**
+ * How long a treatment lasts (ms). AAPS's whole minutes are 0 for a switch
+ * cancelled within its first minute; some of 2023 and 2024 were converted to
+ * milliseconds twice (see DURATION in src/data/postgres/records.js).
+ */
+function durationMs (d) {
+  const minutes = num(d.duration) ?? 0;
+  return num(d.durationInMilliseconds) ?? (minutes >= 3.6e9 ? minutes / 3.6e9 : minutes) * MIN;
+}
 
 const byTime = (docs) => docs.filter((d) => docTime(d) != null).sort((a, b) => docTime(a) - docTime(b));
 

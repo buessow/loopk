@@ -49,6 +49,8 @@ test('a temporary profile switch goes back to the last permanent one when it end
   assert.deepEqual(profileSteps([switchTo(localTime(10), 80), activity], localTime(8), localTime(14)), [[0, 1], [60, 0.5], [120, 0.8]]);
   // whole minutes alone, as other clients send them
   assert.deepEqual(profileSteps([{ eventType: 'Profile Switch', date: localTime(9), percentage: 50, duration: 120 }], localTime(8), localTime(14)), [[0, 1], [60, 0.5], [180, 1]]);
+  // and converted to milliseconds twice, as in some old records
+  assert.deepEqual(profileSteps([{ eventType: 'Profile Switch', date: localTime(9), percentage: 50, duration: 120 * MIN * MIN }], localTime(8), localTime(14)), [[0, 1], [60, 0.5], [180, 1]]);
 });
 
 test('a switch cancelled within its first minute is not the profile later ones go back to', () => {

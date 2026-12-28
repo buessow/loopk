@@ -148,3 +148,28 @@ test('the glucose page finds the switch in effect and the permanent one before i
     await fresh.close();
   }
 });
+
+test('switches with impossible durations do not break the profile lookup', async () => {
+  const writer = await tokenFor(s.ctx, 'old aaps');
+  const reader = await tokenFor(s.ctx, 'late agent', { canWrite: false });
+  const post = (date, percentage, length) => request(s.app).post('/api/v3/treatments').set({ Authorization: `Bearer ${writer.jwt}` })
+    .send({ app: 'AAPS', device: 'test', utcOffset: 0, eventType: 'Profile Switch', date, profile: 'P', percentage, ...length, profileJson: JSON.stringify(json(100)) })
+    .expect(201);
+  const twice = t0 + 4 * DAY; // 180 minutes, converted to milliseconds twice
+  const endless = t0 + 5 * DAY; // ends after the last timestamp Postgres knows
+  await post(twice, 70, { duration: 180 * MIN * MIN });
+  await post(endless, 80, { durationInMilliseconds: Number.MAX_SAFE_INTEGER });
+  const fresh = await nightscoutSource({ url: s.url, token: reader.accessToken });
+  try {
+    for (const [name, data] of [['Postgres', s.ctx.data], ['Nightscout', fresh]]) {
+      const pct = async (t) => (await profile(data, { at: t, units: 'mmol/L', timeZone: 'UTC' })).percentage;
+      assert.equal(await pct(twice + HOUR), 70, name);
+      assert.equal(await pct(twice + 4 * HOUR), 100, name);
+      assert.equal(await pct(endless + DAY), 80, name);
+      const [shown] = await data.treatments.between(twice, twice + 1);
+      assert.equal(shown.minutes, 180, name);
+    }
+  } finally {
+    await fresh.close();
+  }
+});

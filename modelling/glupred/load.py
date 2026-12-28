@@ -68,11 +68,13 @@ QUERIES = {
     # as [[seconds, U/h], ...] when the switch carries one.
     # `duration` (minutes, 0 for a permanent switch) comes from the
     # milliseconds, as AAPS's whole minutes are 0 for one cancelled within its
-    # first minute, too; keep in step with src/data/postgres/records.js.
+    # first minute, too, and some of 2023 and 2024 were converted to
+    # milliseconds twice; keep in step with src/data/postgres/records.js.
     'profile_switches': """
         SELECT t.date, t.profile, coalesce(t.percentage, 100) AS percentage,
                coalesce(t.timeshift, 0) AS timeshift,
-               coalesce(t.duration_in_milliseconds / 60000.0, t.duration, 0)::float8 AS duration,
+               coalesce(t.duration_in_milliseconds / 60000.0,
+                        CASE WHEN t.duration >= 3.6e9 THEN t.duration / 3.6e9 ELSE t.duration END, 0)::float8 AS duration,
                (SELECT json_agg(json_build_array(coalesce(s.seconds, extract(epoch FROM s.time::time)::int), s.value) ORDER BY s.position)
                   FROM treatment_profile_schedules s
                  WHERE s.treatment_identifier = t.identifier AND s.kind = 'basal') AS schedule

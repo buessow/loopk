@@ -15,11 +15,18 @@ const ms = (d) => new Date(d).getTime();
 const schedule = () => `json_agg(json_build_array(coalesce(s.seconds, extract(epoch FROM s.time::time)::int), s.value) ORDER BY s.position)`;
 
 /**
+ * The `duration` of a treatment `t`, in minutes. Some profile switches of
+ * 2023 and 2024 have it converted to milliseconds twice (180 minutes as
+ * 648000000000): no treatment lasts 3.6e9 minutes, but those all exceed it.
+ */
+const DURATION = 'CASE WHEN t.duration >= 3.6e9 THEN t.duration / 3.6e9 ELSE t.duration END';
+
+/**
  * How long a treatment `t` lasts, in minutes. AAPS sends whole minutes in
  * `duration`, so 0 for a profile switch cancelled within its first minute;
  * its milliseconds tell that from a permanent one.
  */
-const MINUTES = 'coalesce(t.duration_in_milliseconds / 60000.0, t.duration, 0)::float8';
+const MINUTES = `coalesce(t.duration_in_milliseconds / 60000.0, ${DURATION}, 0)::float8`;
 
 /** SQL condition for the treatments `t` that switch the profile until the next switch. */
 export const PERMANENT_SWITCH = `t.event_type = 'Profile Switch' AND ${MINUTES} = 0`;
@@ -30,10 +37,11 @@ const EFFECTIVE_SWITCH = "(t.event_type = 'Effective Profile Switch' OR (t.event
 /**
  * SQL condition for the switches `t` that can set the profile at $1: the
  * effective ones (AAPS uploads one when a temporary switch ends, too), and
- * profile switches that have not ended by then.
+ * profile switches that have not ended by then. It compares the minutes
+ * passed, as the end of a very long switch can be out of a timestamp's range.
  */
 export const SWITCH_IN_EFFECT = `t.date <= $1 AND (${EFFECTIVE_SWITCH}
-       OR (t.event_type = 'Profile Switch' AND (${MINUTES} = 0 OR t.date + ${MINUTES} * interval '1 minute' > $1)))`;
+       OR (t.event_type = 'Profile Switch' AND (${MINUTES} = 0 OR extract(epoch FROM $1::timestamptz - t.date) / 60 < ${MINUTES})))`;
 
 // --- glucose --------------------------------------------------------------------
 
@@ -241,11 +249,11 @@ export function recordStores (pool) {
       /** Every treatment in [from, to) but primings, with the fields the MCP tools show. */
       between: (from, to) => all(`SELECT date, event_type, type, is_smb, insulin::float8 AS insulin, carbs::float8 AS carbs,
            protein::float8 AS protein, fat::float8 AS fat,
-           coalesce(duration_in_milliseconds / 60000.0, duration)::float8 AS minutes,
+           coalesce(duration_in_milliseconds / 60000.0, ${DURATION})::float8 AS minutes,
            coalesce(absolute, rate)::float8 AS rate, percent::float8 AS percent,
            target_bottom::float8 AS target_bottom, target_top::float8 AS target_top,
            profile, percentage::float8 AS percentage, timeshift::float8 AS timeshift, reason, notes, entered_by
-         FROM treatments
+         FROM treatments t
          WHERE date >= $1 AND date < $2 AND ${VALID} AND coalesce(type, '') <> 'PRIMING'
          ORDER BY date`, range(from, to)),
       /** The newest temp basal at or before `at`: { date, rate, minutes }. */
