@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import { Auth } from './auth/index.js';
 import { createApi2 } from './api2/index.js';
@@ -50,6 +51,8 @@ export function createApp (ctx, { requestLog = false } = {}) {
   app.set('etag', false);
   app.set('trust proxy', true);
   if (requestLog) app.use(logRequests());
+  // A week of device status is megabytes of JSON, a fourteenth of that in gzip.
+  app.use(compression());
   app.use(cookieParser());
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
