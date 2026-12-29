@@ -210,3 +210,46 @@ test('a profile copied in the browser is written to the server, which makes its 
     await rw.close();
   }
 });
+
+test('a range is fetched in pieces, a few at a time, and one that fails is asked for again', async () => {
+  let active = 0;
+  let peak = 0;
+  let exchanges = 0;
+  let broken = false;
+  const source = await nightscoutSource({
+    url: s.url,
+    token: reader.accessToken,
+    fetch: async (url, init) => {
+      if (String(url).includes('/authorization/request/')) exchanges++;
+      if (!/date%24gte|date\$gte/.test(String(url))) return fetch(url, init);
+      peak = Math.max(peak, ++active);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (broken && String(url).includes(String(t0 + 2 * DAY))) throw new Error('connection lost');
+        return await fetch(url, init);
+      } finally {
+        active--;
+      }
+    },
+  });
+  try {
+    const [from, to] = [t0 - DAY, t0 + 6 * DAY];
+    const search = (data) => data.collection('entries').findMany({
+      filter: [{ field: 'date', operator: 'gte', value: from }, { field: 'date', operator: 'lt', value: to }], sort: { date: 1 }, limit: 10000,
+    });
+    broken = true;
+    await assert.rejects(search(source), /connection lost/);
+    assert.deepEqual(source.loader.coverage.entries.gaps(from, to), [[from, to]]);
+    broken = false;
+    // the token is exchanged once for the requests that find it missing together
+    exchanges = 0;
+    source.loader.client.jwt = null;
+    const docs = await search(source);
+    assert.ok(docs.length > 0);
+    assert.deepEqual(docs.map((d) => d.identifier), (await search(s.ctx.data)).map((d) => d.identifier));
+    assert.equal(peak, 3);
+    assert.equal(exchanges, 1);
+  } finally {
+    await source.close();
+  }
+});

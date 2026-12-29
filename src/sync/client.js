@@ -52,10 +52,14 @@ export class NightscoutClient {
     }
   }
 
-  async authorize () {
-    const res = await this.fetch(`${this.url}/api/v2/authorization/request/${encodeURIComponent(this.token)}`);
-    if (!res.ok) throw new Error(`token exchange: HTTP ${res.status}`);
-    this.jwt = (await res.json()).token;
+  /** Exchanges the access token for a JWT: once for the requests that need one at the same time. */
+  authorize () {
+    this.authorizing ||= (async () => {
+      const res = await this.fetch(`${this.url}/api/v2/authorization/request/${encodeURIComponent(this.token)}`);
+      if (!res.ok) throw new Error(`token exchange: HTTP ${res.status}`);
+      this.jwt = (await res.json()).token;
+    })().finally(() => { this.authorizing = null; });
+    return this.authorizing;
   }
 
   /** What a request carries to be allowed: the JWT, or the page's session cookie. */

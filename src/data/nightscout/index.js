@@ -26,10 +26,13 @@ const DAY = 24 * HOUR;
 const REFRESH = MIN;
 // Server clocks differ: the first history read starts this long before the source.
 const CLOCK_MARGIN = 5 * MIN;
-// A range is fetched in pieces this long, so skip stays small; profile
+// A range is fetched in pieces this long, which mostly fit one page; profile
 // events alone are few, and fetched in longer pieces.
-const PIECE = 2 * DAY;
+const PIECE = DAY;
 const EVENTS_PIECE = 90 * DAY;
+// So many pieces of a collection are fetched at a time: on a slow connection
+// most of the time is waiting for an answer. Few, to go easy on the server.
+const AT_ONCE = 3;
 // How far back a "latest before" looks at most.
 const FURTHEST_BACK = 3 * 365 * DAY;
 // The collections read by time, and the field their ranges use (as the glucose page does).
@@ -213,13 +216,32 @@ class Loader {
     this.changed();
   }
 
-  /** Fetches [from, to) of `collection` (with `query`), piece by piece. */
+  /**
+   * Fetches [from, to) of `collection` (with `query`) in pieces, AT_ONCE at a
+   * time, and stores them in order, as duplicates are told by what is there.
+   */
   async fetch (collection, from, to, query = {}, piece = PIECE) {
     const field = RANGE_FIELD[collection];
     const value = (t) => (field === 'date' ? t : new Date(t).toISOString());
-    for (let p = from; p < to; p += piece) {
-      const q = Math.min(to, p + piece);
-      await this.store(collection, await this.read(collection, () => this.client.search(collection, { ...query, [`${field}$gte`]: value(p), [`${field}$lt`]: value(q) })));
+    const ahead = [];
+    let next = from;
+    const more = () => {
+      if (next >= to) return;
+      const [p, q] = [next, Math.min(to, next + piece)];
+      next = q;
+      const docs = this.read(collection, () => this.client.search(collection, { ...query, [`${field}$gte`]: value(p), [`${field}$lt`]: value(q) }));
+      docs.catch(() => {}); // thrown where it is awaited, if an earlier one did not fail
+      ahead.push(docs);
+    };
+    for (let i = 0; i < AT_ONCE; i++) more();
+    try {
+      while (ahead.length) {
+        const docs = await ahead.shift();
+        more();
+        await this.store(collection, docs);
+      }
+    } finally {
+      await Promise.allSettled(ahead); // a failed load leaves no requests behind
     }
   }
 
